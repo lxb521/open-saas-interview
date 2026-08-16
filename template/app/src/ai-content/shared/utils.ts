@@ -1,6 +1,7 @@
 import { type User } from 'wasp/entities';
 import { prisma } from 'wasp/server';
 import { HttpError } from 'wasp/server';
+import { Prisma } from '@prisma/client';
 
 // ============================================================================
 // Shared Utilities for AI Content Platform
@@ -25,6 +26,8 @@ export async function checkAndDecrementCredits(
   userId: string,
   creditsNeeded: number
 ): Promise<void> {
+  // First check if user exists and whether they are subscribed.
+  // Subscribed users have unlimited credits — no deduction needed.
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
@@ -38,16 +41,37 @@ export async function checkAndDecrementCredits(
     return;
   }
 
-  // Check if user has enough credits
-  if (user.credits < creditsNeeded) {
-    throw new HttpError(402, 'Insufficient credits. Please upgrade your plan or purchase more credits.');
+  // Atomically check credits >= creditsNeeded AND decrement in a single
+  // SQL statement. The `where: { credits: { gte: creditsNeeded } }` guard
+  // ensures that if another concurrent request drains credits between our
+  // read above and this update, the WHERE clause matches zero rows and
+  // Prisma throws P2025 instead of silently allowing a negative balance.
+  try {
+    await prisma.user.update({
+      where: {
+        id: userId,
+        credits: { gte: creditsNeeded },
+      },
+      data: { credits: { decrement: creditsNeeded } },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+      // Either the user was deleted concurrently, or their credits dropped
+      // below creditsNeeded due to a concurrent request.
+      const latest = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { credits: true },
+      });
+      if (!latest) {
+        throw new HttpError(401, 'User not found');
+      }
+      throw new HttpError(
+        402,
+        'Insufficient credits. Please upgrade your plan or purchase more credits.'
+      );
+    }
+    throw err;
   }
-
-  // Decrement credits atomically
-  await prisma.user.update({
-    where: { id: userId },
-    data: { credits: { decrement: creditsNeeded } },
-  });
 }
 
 /**
@@ -60,7 +84,7 @@ export async function logAIOperation(params: {
   creditsUsed: number;
   duration: number;
   errorMessage?: string;
-  metadata?: unknown;
+  metadata?: Prisma.InputJsonValue;
 }): Promise<void> {
   await prisma.aIOperationLog.create({
     data: {
@@ -76,24 +100,48 @@ export async function logAIOperation(params: {
 }
 
 /**
- * Check concurrency limit for video conversion tasks
+ * Check concurrency limit for video conversion tasks and create task atomically
  * Each user can have at most 3 concurrent tasks
  */
-export async function checkVideoTaskLimit(userId: string): Promise<void> {
-  const activeTasks = await prisma.animationToVideoTask.count({
-    where: {
-      userId,
-      status: { in: ['pending', 'processing'] },
-    },
-  });
-
-  const MAX_CONCURRENT_TASKS = 3;
-  if (activeTasks >= MAX_CONCURRENT_TASKS) {
-    throw new HttpError(
-      429,
-      `Too many concurrent video conversion tasks (max ${MAX_CONCURRENT_TASKS}). Please wait for existing tasks to complete.`
-    );
+export async function checkVideoTaskLimit(
+  userId: string,
+  taskData: {
+    animationId: string;
+    videoFormat: string;
+    resolution: string;
+    fps: number;
+    duration: number;
   }
+): Promise<any> {
+  const MAX_CONCURRENT_TASKS = 3;
+
+  return await prisma.$transaction(async (tx) => {
+    const activeTasks = await tx.animationToVideoTask.count({
+      where: {
+        userId,
+        status: { in: ['pending', 'processing'] },
+      },
+    });
+
+    if (activeTasks >= MAX_CONCURRENT_TASKS) {
+      throw new HttpError(
+        429,
+        `Too many concurrent video conversion tasks (max ${MAX_CONCURRENT_TASKS}). Please wait for existing tasks to complete.`
+      );
+    }
+
+    return await tx.animationToVideoTask.create({
+      data: {
+        userId,
+        animationId: taskData.animationId,
+        videoFormat: taskData.videoFormat,
+        resolution: taskData.resolution,
+        fps: taskData.fps,
+        duration: taskData.duration,
+        status: 'pending',
+      },
+    });
+  });
 }
 
 /**

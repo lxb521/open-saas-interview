@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useAction } from 'wasp/client/operations';
+import { Link, routes } from 'wasp/client/router';
 import {
   createVideoConversionTask,
   getVideoTasks,
@@ -11,12 +12,11 @@ import { Button } from '../../client/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../client/components/ui/select';
 import { Badge } from '../../client/components/ui/badge';
 import { Alert, AlertDescription } from '../../client/components/ui/alert';
-import { Loader2, Video, Download, XCircle, Clock, CheckCircle, AlertCircle } from 'lucide-react';
+import { Loader2, Video, Download, XCircle, Clock, CheckCircle, AlertCircle, RefreshCw } from 'lucide-react';
 import { toast } from '../../client/components/ui/use-toast';
 
 // ============================================================================
-// Video Converter Page
-// UI for converting HTML animations to video
+// Video Converter Page - 视频转换器
 // ============================================================================
 
 export function VideoConverterPage() {
@@ -27,18 +27,25 @@ export function VideoConverterPage() {
   const [duration, setDuration] = useState<number>(5);
   const [isConverting, setIsConverting] = useState(false);
 
-  // Queries
-  const { data: animations, isLoading: isLoadingAnimations } = useQuery(getHtmlAnimations);
+  // 支持从 URL 参数预填动画 ID（来自动画生成器）
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const animationId = params.get('animationId');
+    if (animationId) {
+      setSelectedAnimationId(animationId);
+    }
+  }, []);
+
+  const { data: animations, isLoading: isLoadingAnimations, refetch: refetchAnimations } = useQuery(getHtmlAnimations);
   const { data: tasks, isLoading: isLoadingTasks, refetch: refetchTasks } = useQuery(getVideoTasks);
   const cancelTaskAction = useAction(cancelVideoTask);
   const createTaskAction = useAction(createVideoConversionTask);
 
-  // Handle conversion
   const handleConvert = async () => {
     if (!selectedAnimationId) {
       toast({
-        title: 'Please select an animation',
-        description: 'Choose an animation to convert to video',
+        title: '请选择动画',
+        description: '选择一个要转换为视频的动画',
         variant: 'destructive',
       });
       return;
@@ -55,31 +62,30 @@ export function VideoConverterPage() {
       });
 
       toast({
-        title: 'Video conversion started!',
-        description: 'Your video is being generated. This may take a few minutes.',
+        title: '视频转换已启动！',
+        description: '你的视频正在生成中，这可能需要几分钟时间。',
       });
 
-      // Reset form and refresh tasks
       setSelectedAnimationId('');
       refetchTasks();
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to start conversion';
+      const errorMessage = error instanceof Error ? error.message : '启动转换失败';
 
       if (errorMessage.includes('402')) {
         toast({
-          title: 'Insufficient credits',
-          description: 'You need 5 credits to convert a video. Please upgrade your plan.',
+          title: '积分不足',
+          description: '转换视频需要 5 积分，请升级你的套餐。',
           variant: 'destructive',
         });
       } else if (errorMessage.includes('429')) {
         toast({
-          title: 'Too many tasks',
-          description: 'You have reached the maximum of 3 concurrent video conversions.',
+          title: '任务过多',
+          description: '你已达到最大 3 个并发视频转换任务的限制。',
           variant: 'destructive',
         });
       } else {
         toast({
-          title: 'Conversion failed',
+          title: '转换失败',
           description: errorMessage,
           variant: 'destructive',
         });
@@ -89,19 +95,19 @@ export function VideoConverterPage() {
     }
   };
 
-  // Handle cancel
   const handleCancel = async (taskId: string) => {
+    if (!window.confirm('确定要取消这个转换任务吗？')) return;
     try {
       await cancelTaskAction({ taskId });
       toast({
-        title: 'Task cancelled',
-        description: 'Video conversion task has been cancelled',
+        title: '任务已取消',
+        description: '视频转换任务已取消',
       });
       refetchTasks();
     } catch (error) {
       toast({
-        title: 'Cancel failed',
-        description: error instanceof Error ? error.message : 'Failed to cancel',
+        title: '取消失败',
+        description: error instanceof Error ? error.message : '取消失败',
         variant: 'destructive',
       });
     }
@@ -110,49 +116,53 @@ export function VideoConverterPage() {
   return (
     <div className="container mx-auto max-w-6xl px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-4xl font-bold mb-2">Video Converter</h1>
+        <h1 className="text-4xl font-bold mb-2">🎬 视频转换器</h1>
         <p className="text-muted-foreground text-lg">
-          Convert your HTML animations to MP4 or WebM video files
+          将你的 HTML 动画转换为 MP4 或 WebM 视频文件
         </p>
       </div>
 
-      {/* Conversion Form */}
+      {/* 转换表单 */}
       <Card className="mb-8">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Video className="h-5 w-5" />
-            Convert Animation to Video
+            将动画转换为视频
           </CardTitle>
           <CardDescription>
-            Select an animation and configure video settings (5 credits per conversion)
+            选择动画并配置视频参数（每次转换消耗 5 积分）
           </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            {/* Animation Selection */}
+            {/* 动画选择 */}
             <div>
-              <label className="text-sm font-medium mb-2 block">Select Animation</label>
+              <label className="text-sm font-medium mb-2 block">选择动画</label>
               {isLoadingAnimations ? (
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading animations...
+                  加载动画中...
                 </div>
               ) : !animations || animations.length === 0 ? (
                 <Alert>
                   <AlertCircle className="h-4 w-4" />
                   <AlertDescription>
-                    No animations found. Create an animation first.
+                    未找到动画。{' '}
+                    <Link to={routes.AnimationGeneratorRoute.to} className="font-medium underline">
+                      创建一个动画
+                    </Link>
+                    {' '}先。
                   </AlertDescription>
                 </Alert>
               ) : (
                 <Select value={selectedAnimationId} onValueChange={setSelectedAnimationId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Choose an animation" />
+                    <SelectValue placeholder="选择一个动画" />
                   </SelectTrigger>
                   <SelectContent>
                     {animations.map((anim) => (
                       <SelectItem key={anim.id} value={anim.id}>
-                        {anim.title} ({new Date(anim.createdAt).toLocaleDateString()})
+                        {anim.title} ({new Date(anim.createdAt).toLocaleDateString('zh-CN')})
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -160,11 +170,11 @@ export function VideoConverterPage() {
               )}
             </div>
 
-            {/* Video Settings */}
+            {/* 视频设置 */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {/* Format */}
+              {/* 格式 */}
               <div>
-                <label className="text-sm font-medium mb-2 block">Format</label>
+                <label className="text-sm font-medium mb-2 block">格式</label>
                 <Select value={format} onValueChange={(v) => setFormat(v as 'mp4' | 'webm')}>
                   <SelectTrigger>
                     <SelectValue />
@@ -176,9 +186,9 @@ export function VideoConverterPage() {
                 </Select>
               </div>
 
-              {/* Resolution */}
+              {/* 分辨率 */}
               <div>
-                <label className="text-sm font-medium mb-2 block">Resolution</label>
+                <label className="text-sm font-medium mb-2 block">分辨率</label>
                 <Select value={resolution} onValueChange={(v) => setResolution(v as '720p' | '1080p')}>
                   <SelectTrigger>
                     <SelectValue />
@@ -190,41 +200,41 @@ export function VideoConverterPage() {
                 </Select>
               </div>
 
-              {/* FPS */}
+              {/* 帧率 */}
               <div>
-                <label className="text-sm font-medium mb-2 block">FPS</label>
+                <label className="text-sm font-medium mb-2 block">帧率</label>
                 <Select value={fps.toString()} onValueChange={(v) => setFps(parseInt(v))}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="15">15</SelectItem>
-                    <SelectItem value="24">24</SelectItem>
-                    <SelectItem value="30">30</SelectItem>
-                    <SelectItem value="60">60</SelectItem>
+                    <SelectItem value="15">15 FPS</SelectItem>
+                    <SelectItem value="24">24 FPS</SelectItem>
+                    <SelectItem value="30">30 FPS</SelectItem>
+                    <SelectItem value="60">60 FPS</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
-              {/* Duration */}
+              {/* 时长 */}
               <div>
-                <label className="text-sm font-medium mb-2 block">Duration (s)</label>
+                <label className="text-sm font-medium mb-2 block">时长（秒）</label>
                 <Select value={duration.toString()} onValueChange={(v) => setDuration(parseInt(v))}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="3">3s</SelectItem>
-                    <SelectItem value="5">5s</SelectItem>
-                    <SelectItem value="10">10s</SelectItem>
-                    <SelectItem value="15">15s</SelectItem>
-                    <SelectItem value="30">30s</SelectItem>
+                    <SelectItem value="3">3 秒</SelectItem>
+                    <SelectItem value="5">5 秒</SelectItem>
+                    <SelectItem value="10">10 秒</SelectItem>
+                    <SelectItem value="15">15 秒</SelectItem>
+                    <SelectItem value="30">30 秒</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
 
-            {/* Convert Button */}
+            {/* 转换按钮 */}
             <Button
               onClick={handleConvert}
               disabled={isConverting || !selectedAnimationId}
@@ -233,12 +243,12 @@ export function VideoConverterPage() {
               {isConverting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Starting conversion...
+                  启动转换中...
                 </>
               ) : (
                 <>
                   <Video className="h-4 w-4" />
-                  Start Conversion (5 credits)
+                  开始转换 (5 积分)
                 </>
               )}
             </Button>
@@ -246,13 +256,27 @@ export function VideoConverterPage() {
         </CardContent>
       </Card>
 
-      {/* Task History */}
+      {/* 任务历史 */}
       <Card>
         <CardHeader>
-          <CardTitle>Conversion History</CardTitle>
-          <CardDescription>
-            View your video conversion tasks and download completed videos
-          </CardDescription>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>转换历史</CardTitle>
+              <CardDescription>
+                查看你的视频转换任务并下载已完成的视频
+              </CardDescription>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => refetchTasks()}
+              disabled={isLoadingTasks}
+              className="gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoadingTasks ? 'animate-spin' : ''}`} />
+              刷新
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           {isLoadingTasks ? (
@@ -262,9 +286,9 @@ export function VideoConverterPage() {
           ) : !tasks || tasks.length === 0 ? (
             <div className="text-center py-12">
               <AlertCircle className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-              <p className="text-muted-foreground">No conversion tasks yet</p>
+              <p className="text-muted-foreground">还没有转换任务</p>
               <p className="text-sm text-muted-foreground mt-2">
-                Your video conversions will appear here
+                你的视频转换任务将显示在这里
               </p>
             </div>
           ) : (
@@ -285,8 +309,7 @@ export function VideoConverterPage() {
 }
 
 // ============================================================================
-// Task Card Component
-// Displays a single video conversion task
+// 任务卡片组件
 // ============================================================================
 
 interface TaskCardProps {
@@ -303,7 +326,7 @@ interface TaskCardProps {
     startedAt: Date | null;
     completedAt: Date | null;
     createdAt: Date;
-    animation: {
+    animation?: {
       title: string;
     };
   };
@@ -327,6 +350,13 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
   };
 
   const getStatusBadge = () => {
+    const statusMap: Record<string, string> = {
+      pending: '等待中',
+      processing: '处理中',
+      completed: '已完成',
+      failed: '失败',
+    };
+
     const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
       pending: 'outline',
       processing: 'default',
@@ -337,7 +367,7 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
     return (
       <Badge variant={variants[task.status] || 'outline'} className="gap-1">
         {getStatusIcon()}
-        {task.status.charAt(0).toUpperCase() + task.status.slice(1)}
+        {statusMap[task.status] || task.status}
       </Badge>
     );
   };
@@ -348,11 +378,11 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
         <div className="flex items-start justify-between mb-4">
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
-              <h3 className="font-semibold">{task.animation.title}</h3>
+              <h3 className="font-semibold">{task.animation?.title || '未命名动画'}</h3>
               {getStatusBadge()}
               {task.retryCount > 0 && (
                 <Badge variant="outline">
-                  Retry {task.retryCount}
+                  重试 {task.retryCount}
                 </Badge>
               )}
             </div>
@@ -360,10 +390,10 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
               <span>{task.videoFormat.toUpperCase()}</span>
               <span>{task.resolution}</span>
               <span>{task.fps} FPS</span>
-              <span>{task.duration}s</span>
+              <span>{task.duration} 秒</span>
             </div>
             <p className="text-xs text-muted-foreground mt-2">
-              Created: {new Date(task.createdAt).toLocaleString()}
+              创建时间：{new Date(task.createdAt).toLocaleString('zh-CN')}
             </p>
           </div>
 
@@ -372,7 +402,7 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
               <Button size="sm" asChild>
                 <a href={task.videoUrl} download className="flex items-center gap-2">
                   <Download className="h-4 w-4" />
-                  Download
+                  下载
                 </a>
               </Button>
             )}
@@ -384,13 +414,13 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
                 className="text-destructive hover:text-destructive"
               >
                 <XCircle className="h-4 w-4 mr-2" />
-                Cancel
+                取消
               </Button>
             )}
           </div>
         </div>
 
-        {/* Error message */}
+        {/* 错误信息 */}
         {task.status === 'failed' && task.errorMessage && (
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
@@ -398,16 +428,16 @@ function TaskCard({ task, onCancel }: TaskCardProps) {
           </Alert>
         )}
 
-        {/* Progress info */}
+        {/* 进度信息 */}
         {task.status === 'processing' && task.startedAt && (
           <div className="text-sm text-muted-foreground">
-            Processing since: {new Date(task.startedAt).toLocaleString()}
+            开始处理：{new Date(task.startedAt).toLocaleString('zh-CN')}
           </div>
         )}
 
         {task.status === 'completed' && task.completedAt && (
           <div className="text-sm text-muted-foreground">
-            Completed: {new Date(task.completedAt).toLocaleString()}
+            完成时间：{new Date(task.completedAt).toLocaleString('zh-CN')}
           </div>
         )}
       </CardContent>

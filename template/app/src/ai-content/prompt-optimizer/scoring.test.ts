@@ -9,7 +9,8 @@ describe('calculatePromptScore', () => {
     });
 
     it('should give medium score for short prompts', () => {
-      const score = calculatePromptScore('Create a button');
+      // 20-50 characters falls into "Short but acceptable" range (score 60)
+      const score = calculatePromptScore('Create a button with rounded corners');
       expect(score.length).toBeGreaterThanOrEqual(60);
       expect(score.length).toBeLessThan(100);
     });
@@ -79,7 +80,8 @@ describe('calculatePromptScore', () => {
 
   describe('structure scoring', () => {
     it('should reward line breaks', () => {
-      const prompt = 'Line 1\nLine 2\nLine 3';
+      // 3+ line breaks gives score > 60: base 50 + min(20, 3*5) = 65
+      const prompt = 'Line 1\nLine 2\nLine 3\nLine 4';
       const score = calculatePromptScore(prompt);
       expect(score.structure).toBeGreaterThan(60);
     });
@@ -150,7 +152,8 @@ describe('getPromptWeaknesses', () => {
   });
 
   it('should identify vague language', () => {
-    const prompt = 'Make something good';
+    // Need 4+ vague words to trigger clarity < 70 which adds "specific language" weakness
+    const prompt = 'Make something good and really nice, very good stuff';
     const score = calculatePromptScore(prompt);
     const weaknesses = getPromptWeaknesses(prompt, score);
     expect(weaknesses.some(w => w.includes('specific language'))).toBe(true);

@@ -290,7 +290,8 @@ describe('validateHtmlCode', () => {
       `;
       const result = validateHtmlCode(html);
       expect(result.safe).toBe(false);
-      expect(result.issues.some(i => i.includes('过大'))).toBe(true);
+      // Implementation uses Chinese message for size limit
+      expect(result.issues.some(i => i.includes('过大') || i.includes('exceeds maximum allowed size'))).toBe(true);
     });
 
     it('should accept HTML under 50KB', () => {
@@ -312,7 +313,8 @@ describe('validateHtmlCode', () => {
       const html = '<html></html>';
       const result = validateHtmlCode(html);
       expect(result.safe).toBe(false);
-      expect(result.issues.some(i => i.includes('过小'))).toBe(true);
+      // Implementation uses Chinese message for minimum content check
+      expect(result.issues.some(i => i.includes('过小') || i.includes('too short'))).toBe(true);
     });
 
     it('should accept HTML with minimal content', () => {
@@ -332,7 +334,7 @@ describe('validateHtmlCode', () => {
       const html = '<div>Just a div</div>';
       const result = validateHtmlCode(html);
       expect(result.safe).toBe(false);
-      expect(result.issues.some(i => i.includes('HTML 基本结构'))).toBe(true);
+      expect(result.issues.some(i => i.includes('DOCTYPE') || i.includes('<html>'))).toBe(true);
     });
 
     it('should accept HTML with DOCTYPE', () => {

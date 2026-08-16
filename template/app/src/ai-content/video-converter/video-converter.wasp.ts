@@ -11,7 +11,7 @@ import { VideoConverterPage } from './VideoConverterPage' with { type: 'ref' };
 // Defines routes, operations, and jobs for the Video Converter feature
 // ============================================================================
 
-export const videoConverterSpec: Spec = [
+export const videoConverterSpec: Spec[] = [
   // Route: /video-converter
   route('VideoConverterRoute', '/video-converter', page(VideoConverterPage)),
 

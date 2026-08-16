@@ -45,8 +45,8 @@ export const DEFAULTS = {
   VIDEO_RESOLUTION: '720p' as const,
   /** Default video format */
   VIDEO_FORMAT: 'mp4' as const,
-  /** Default Claude model */
-  CLAUDE_MODEL: 'claude-3-5-sonnet-20241022' as const,
+  /** Default AI model */
+  CLAUDE_MODEL: 'deepseek-v4-flash' as const,
   /** Default max tokens for Claude API */
   CLAUDE_MAX_TOKENS: 8192,
   /** Default temperature for Claude API */

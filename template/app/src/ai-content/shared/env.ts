@@ -18,6 +18,13 @@ export const aiContentEnvSchema = z.object({
   }),
 
   /**
+   * Optional: Anthropic API base URL
+   * Use this to point to a proxy or self-hosted Anthropic-compatible API.
+   * Example: http://47.95.9.5:8000
+   */
+  ANTHROPIC_BASE_URL: z.string().optional(),
+
+  /**
    * Optional: AWS S3 bucket for video storage
    * If not provided, videos will be stored locally (not recommended for production)
    */

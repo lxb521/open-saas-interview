@@ -1,7 +1,7 @@
 import { type OptimizePrompt, type GetPromptOptimizations, type DeletePromptOptimization } from 'wasp/server/operations';
 import { type PromptOptimization } from 'wasp/entities';
 import { HttpError } from 'wasp/server';
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { z } from 'zod';
 import { env } from 'wasp/server';
 import { ensureArgsSchemaOrThrowHttpError } from '../../server/validation';
@@ -16,12 +16,15 @@ import { type OptimizationResult } from '../shared/types';
 
 // ============================================================================
 // Prompt Optimizer Operations
-// Core business logic for prompt optimization using Claude API
+// Core business logic for prompt optimization using [redacted] API (OpenAI-compatible)
 // ============================================================================
 
-// Initialize Anthropic Claude client
-const anthropic = new Anthropic({
+// Initialize [redacted] client (OpenAI-compatible)
+const openai = new OpenAI({
   apiKey: env.ANTHROPIC_API_KEY,
+  baseURL: env.ANTHROPIC_BASE_URL || 'https://api.[redacted].com/v1',
+  timeout: 60000,
+  maxRetries: 2,
 });
 
 // ============================================================================
@@ -159,17 +162,21 @@ async function iterativeOptimize(
 }
 
 // ============================================================================
-// Claude API: Get Optimization Suggestions
-// Ask Claude to analyze the prompt and suggest improvements
+// [redacted] API: Get Optimization Suggestions
+// Ask [redacted] to analyze the prompt and suggest improvements
 // ============================================================================
 
 async function getOptimizationSuggestions(prompt: string): Promise<string[]> {
   try {
-    const message = await anthropic.messages.create({
-      model: DEFAULTS.CLAUDE_MODEL,
-      max_tokens: 500,
-      temperature: DEFAULTS.CLAUDE_TEMPERATURE,
-      system: `You are a prompt engineering expert. Your task is to analyze prompts and suggest specific improvements to make them clearer, more specific, and more effective for AI code generation.
+    const response = await Promise.race([
+      openai.chat.completions.create({
+        model: DEFAULTS.CLAUDE_MODEL,
+        max_tokens: 500,
+        temperature: DEFAULTS.CLAUDE_TEMPERATURE,
+      messages: [
+        {
+          role: 'system',
+          content: `You are a prompt engineering expert. Your task is to analyze prompts and suggest specific improvements to make them clearer, more specific, and more effective for AI code generation.
 
 Focus on:
 1. Adding specific details (numbers, colors, sizes, measurements)
@@ -178,49 +185,55 @@ Focus on:
 4. More descriptive and creative language
 
 Always provide exactly 3 actionable suggestions.`,
-      messages: [
+        },
         {
           role: 'user',
           content: `Analyze this prompt and suggest 3 specific improvements:\n\n"${prompt}"\n\nProvide your suggestions as a numbered list (1. 2. 3.).`,
         },
       ],
-    });
+    }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('API timeout (60s)')), 60000))
+    ]) as OpenAI.Chat.Completions.ChatCompletion;
 
-    // Extract text content from response
-    const content = message.content
-      .filter((block): block is { type: 'text'; text: string } => block.type === 'text')
-      .map(block => block.text)
-      .join('\n');
+    // Extract text content from response (handle [redacted] reasoning models)
+    const choice = response.choices[0]?.message;
+    const content = (choice?.content || (choice as any)?.reasoning_content || '').trim();
 
     // Parse numbered suggestions
     const suggestions = content
       .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.match(/^\d+[.)]/))
-      .map(line => line.replace(/^\d+[.)]\s*/, '').trim())
+      .map((line: string) => line.trim())
+      .filter((line: string) => line.match(/^\d+[.)]/))
+      .map((line: string) => line.replace(/^\d+[.)]\s*/, '').trim())
       .slice(0, 3);
 
     return suggestions.length > 0 ? suggestions : ['Add more specific details', 'Improve clarity', 'Better structure'];
 
   } catch (error) {
     console.error('Error getting optimization suggestions:', error);
-    // Return default suggestions if API call fails
+    if (error instanceof Error && error.message.includes('timeout')) {
+      throw new Error('API request timed out. Please try again.');
+    }
     return ['Add more specific details', 'Improve clarity', 'Better structure'];
   }
 }
 
 // ============================================================================
-// Claude API: Apply Suggestions to Improve Prompt
-// Use Claude to rewrite the prompt incorporating the suggestions
+// [redacted] API: Apply Suggestions to Improve Prompt
+// Use [redacted] to rewrite the prompt incorporating the suggestions
 // ============================================================================
 
 async function applySuggestions(prompt: string, suggestions: string[]): Promise<string> {
   try {
-    const message = await anthropic.messages.create({
-      model: DEFAULTS.CLAUDE_MODEL,
-      max_tokens: 1000,
-      temperature: DEFAULTS.CLAUDE_TEMPERATURE,
-      system: `You are a prompt engineering expert. Your task is to improve prompts by incorporating specific suggestions while maintaining the original intent.
+    const response = await Promise.race([
+      openai.chat.completions.create({
+        model: DEFAULTS.CLAUDE_MODEL,
+        max_tokens: 1000,
+        temperature: DEFAULTS.CLAUDE_TEMPERATURE,
+      messages: [
+        {
+          role: 'system',
+          content: `You are a prompt engineering expert. Your task is to improve prompts by incorporating specific suggestions while maintaining the original intent.
 
 Rules:
 1. Keep the original intent and purpose
@@ -228,26 +241,27 @@ Rules:
 3. Make the prompt clearer, more specific, and better structured
 4. Use descriptive and professional language
 5. Return ONLY the improved prompt, no explanations`,
-      messages: [
+        },
         {
           role: 'user',
           content: `Original prompt:\n"${prompt}"\n\nSuggestions for improvement:\n${suggestions.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nPlease provide an improved version of the prompt that incorporates these suggestions.`,
         },
       ],
-    });
+    }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('API timeout (60s)')), 60000))
+    ]) as OpenAI.Chat.Completions.ChatCompletion;
 
-    // Extract text content from response
-    const improvedPrompt = message.content
-      .filter((block): block is { type: 'text'; text: string } => block.type === 'text')
-      .map(block => block.text)
-      .join('\n')
-      .trim();
+    // Extract text content from response (handle [redacted] reasoning models)
+    const choice = response.choices[0]?.message;
+    const improvedPrompt = (choice?.content || (choice as any)?.reasoning_content || '').trim();
 
     return improvedPrompt || prompt;
 
   } catch (error) {
     console.error('Error applying suggestions:', error);
-    // Return original prompt if API call fails
+    if (error instanceof Error && error.message.includes('timeout')) {
+      throw new Error('API request timed out. Please try again.');
+    }
     return prompt;
   }
 }

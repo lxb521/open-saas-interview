@@ -4,6 +4,7 @@ import {
   type GetVideoTasks,
   type CancelVideoTask,
 } from 'wasp/server/operations';
+import { convertVideoJob } from 'wasp/server/jobs';
 import { type AnimationToVideoTask } from 'wasp/entities';
 import { HttpError } from 'wasp/server';
 import { z } from 'zod';
@@ -63,33 +64,35 @@ export const createVideoConversionTask: CreateVideoConversionTask<
   let creditsUsed = 0;
 
   try {
-    // 3. Check concurrency limit (max 3 tasks per user)
-    await checkVideoTaskLimit(context.user.id);
+    // 3. Verify animation ownership (prevent IDOR)
+    const animation = await context.entities.HtmlAnimation.findFirst({
+      where: { id: animationId, userId: context.user.id },
+    });
 
-    // 4. Check and decrement credits (only for non-subscribed users)
+    if (!animation) {
+      throw new HttpError(404, 'Animation not found or access denied');
+    }
+
+    // 4. Check concurrency limit AND create the task atomically (TOCTOU fix)
+    const task = await checkVideoTaskLimit(context.user.id, {
+      animationId,
+      videoFormat: format,
+      resolution,
+      fps,
+      duration,
+    });
+
+    // 5. Check and decrement credits (only for non-subscribed users)
     if (!isUserSubscribed(context.user)) {
       await checkAndDecrementCredits(context.user.id, CREDITS_COST.VIDEO_CONVERT);
       creditsUsed = CREDITS_COST.VIDEO_CONVERT;
     }
 
-    // 5. Create the video conversion task
-    const task = await context.entities.AnimationToVideoTask.create({
-      data: {
-        userId: context.user.id,
-        animationId,
-        videoFormat: format,
-        resolution,
-        fps,
-        duration,
-        status: 'pending',
-      },
-    });
+    // 6. Submit the background job to process the video conversion
+    await convertVideoJob.submit({ taskId: task.id });
+    console.log(`Video conversion job submitted: ${task.id}`);
 
-    // TODO: Trigger convertVideoJob here
-    // For now, just log that the task was created
-    console.log(`Video conversion task created: ${task.id}`);
-
-    // 6. Log successful operation
+    // 7. Log successful operation
     await logAIOperation({
       userId: context.user.id,
       operation: 'video_convert',
@@ -107,7 +110,7 @@ export const createVideoConversionTask: CreateVideoConversionTask<
 
     return task;
   } catch (error) {
-    // 7. Log failed operation
+    // 8. Log failed operation
     await logAIOperation({
       userId: context.user.id,
       operation: 'video_convert',

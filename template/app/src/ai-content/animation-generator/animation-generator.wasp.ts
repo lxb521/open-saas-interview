@@ -9,7 +9,7 @@ import { AnimationGeneratorPage } from './AnimationGeneratorPage' with { type: '
 // Defines routes and operations for the HTML Animation Generator feature
 // ============================================================================
 
-export const animationGeneratorSpec: Spec = [
+export const animationGeneratorSpec: Spec[] = [
   // Route: /animation-generator
   route('AnimationGeneratorRoute', '/animation-generator', page(AnimationGeneratorPage)),
 

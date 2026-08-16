@@ -9,7 +9,7 @@ import { PromptOptimizerPage } from './PromptOptimizerPage' with { type: 'ref' }
 // Defines routes and operations for the Prompt Optimizer feature
 // ============================================================================
 
-export const promptOptimizerSpec: Spec = [
+export const promptOptimizerSpec: Spec[] = [
   // Route: /prompt-optimizer
   route('PromptOptimizerRoute', '/prompt-optimizer', page(PromptOptimizerPage)),
 

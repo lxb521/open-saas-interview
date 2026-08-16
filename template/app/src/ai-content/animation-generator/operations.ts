@@ -1,7 +1,7 @@
 import { type GenerateHtmlAnimation, type GetHtmlAnimations, type DeleteHtmlAnimation } from 'wasp/server/operations';
 import { type HtmlAnimation } from 'wasp/entities';
 import { HttpError } from 'wasp/server';
-import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { z } from 'zod';
 import { env } from 'wasp/server';
 import { ensureArgsSchemaOrThrowHttpError } from '../../server/validation';
@@ -15,12 +15,15 @@ import { CREDITS_COST, LIMITS, DEFAULTS } from '../shared/constants';
 
 // ============================================================================
 // Animation Generator Operations
-// Core business logic for HTML animation generation using Claude API
+// Core business logic for HTML animation generation using [redacted] API (OpenAI-compatible)
 // ============================================================================
 
-// Initialize Anthropic Claude client
-const anthropic = new Anthropic({
+// Initialize [redacted] client (OpenAI-compatible)
+const openai = new OpenAI({
   apiKey: env.ANTHROPIC_API_KEY,
+  baseURL: env.ANTHROPIC_BASE_URL || 'https://api.[redacted].com/v1',
+  timeout: 60000,
+  maxRetries: 2,
 });
 
 // ============================================================================
@@ -134,51 +137,54 @@ export const generateHtmlAnimation: GenerateHtmlAnimation<
 };
 
 // ============================================================================
-// Claude API: Generate HTML Animation
-// Use Claude to generate clean, animated HTML from a text description
+// [redacted] API: Generate HTML Animation
+// Use [redacted] to generate clean, animated HTML from a text description
 // ============================================================================
 
 async function generateHtmlFromClaude(prompt: string): Promise<string> {
   try {
-    const message = await anthropic.messages.create({
-      model: DEFAULTS.CLAUDE_MODEL,
-      max_tokens: DEFAULTS.CLAUDE_MAX_TOKENS,
-      temperature: DEFAULTS.CLAUDE_TEMPERATURE,
-      system:
-        'You are an expert HTML/CSS/JavaScript developer. Generate clean, modern, animated HTML code based on the user\'s description.\n\n' +
-        'Rules:\n' +
-        '1. Output a complete, self-contained HTML document (starting with <!DOCTYPE html>)\n' +
-        '2. Use inline <style> for CSS and inline <script> for JavaScript — no external dependencies\n' +
-        '3. Use modern CSS animations and transitions for smooth effects\n' +
-        '4. Make the animation responsive and visually appealing\n' +
-        '5. Do NOT use any external CDN links, images, or resources\n' +
-        '6. Return ONLY the HTML code, no explanations or markdown fences',
+    const response = await Promise.race([
+      openai.chat.completions.create({
+        model: DEFAULTS.CLAUDE_MODEL,
+        max_tokens: DEFAULTS.CLAUDE_MAX_TOKENS,
+        temperature: DEFAULTS.CLAUDE_TEMPERATURE,
       messages: [
+        {
+          role: 'system',
+          content:
+            'You are an expert HTML/CSS/JavaScript developer. Generate clean, modern, animated HTML code based on the user\'s description.\n\n' +
+            'Rules:\n' +
+            '1. Output a complete, self-contained HTML document (starting with <!DOCTYPE html>)\n' +
+            '2. Use inline <style> for CSS and inline <script> for JavaScript — no external dependencies\n' +
+            '3. Use modern CSS animations and transitions for smooth effects\n' +
+            '4. Make the animation responsive and visually appealing\n' +
+            '5. Do NOT use any external CDN links, images, or resources\n' +
+            '6. Return ONLY the HTML code, no explanations or markdown fences',
+        },
         { role: 'user', content: prompt },
       ],
-    });
+    }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('API timeout (60s)')), 60000))
+    ]) as OpenAI.Chat.Completions.ChatCompletion;
 
-    // Extract text content from response
-    const htmlCode = message.content
-      .filter((block): block is { type: 'text'; text: string } => block.type === 'text')
-      .map(block => block.text)
-      .join('\n')
-      .trim();
+    // Extract text content from response (handle [redacted] reasoning models)
+    const choice = response.choices[0]?.message;
+    const htmlCode = (choice?.content || (choice as any)?.reasoning_content || '').trim();
 
-    // Strip markdown code fences if Claude wraps the output in them
+    // Strip markdown code fences if the model wraps the output in them
     const stripped = htmlCode
       .replace(/^```html\s*\n/i, '')
       .replace(/^```\s*\n/, '')
       .replace(/\n```\s*$/, '');
 
     if (!stripped) {
-      throw new Error('Claude returned empty HTML output');
+      throw new Error('AI returned empty HTML output');
     }
 
     return stripped;
 
   } catch (error) {
-    console.error('Error generating HTML animation from Claude:', error);
+    console.error('Error generating HTML animation from AI:', error);
     throw new HttpError(
       502,
       'Failed to generate animation from AI. Please try again later.'
